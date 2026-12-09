@@ -1,15 +1,28 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
+import glob
+import os
 
 st.set_page_config(page_title="Pro Oyun Tarzı Maç Analizi", layout="centered")
 st.title("⚽ Oyun Tarzı Eşleşme & Güncel Bülten Analizi (Pro)")
 
-col1, col2 = st.columns(2)
-with col1:
-    data_files = st.file_uploader("1. Sezon Veri Dosyalarını Yükle (all-euro-data vb.)", type=["xlsx", "xls"], accept_multiple_files=True)
-with col2:
-    fixture_files = st.file_uploader("2. Güncel Fikstür Dosyalarını Yükle (fixtures.xlsx vb.)", type=["xlsx", "xls"], accept_multiple_files=True)
+repo_excels = glob.glob("*.xlsx") + glob.glob("*.xls")
+auto_data = [f for f in repo_excels if "fixture" not in f.lower()]
+auto_fixtures = [f for f in repo_excels if "fixture" in f.lower()]
+
+with st.expander("📂 Dosya Durumu / Manuel Yükleme (Opsiyonel)", expanded=False):
+    col1, col2 = st.columns(2)
+    with col1:
+        up_data = st.file_uploader("Ek Sezon Verisi Yükle", type=["xlsx", "xls"], accept_multiple_files=True)
+    with col2:
+        up_fix = st.file_uploader("Ek Fikstür Yükle", type=["xlsx", "xls"], accept_multiple_files=True)
+
+data_files = up_data if up_data else auto_data
+fixture_files = up_fix if up_fix else auto_fixtures
+
+if auto_data or auto_fixtures:
+    st.caption(f"✅ GitHub'dan otomatik yüklendi: **{len(auto_data)} Veri Dosyası**, **{len(auto_fixtures)} Fikstür Dosyası**")
 
 @st.cache_data
 def load_all_leagues(files):
@@ -316,8 +329,7 @@ if data_files:
                     st.warning(
                         "Bu filtrelerle eşleşen maç bulunamadı. Kaydırıcılardan eşik veya min. maç sayısını biraz düşürebilirsin.")
         else:
-            st.info(
-                "👈 Yukarıdaki 2. kutucuğa `fixtures.xlsx` ve `dunya_fixtures.xlsx` dosyalarını yüklediğinde bülten otomatik taranacaktır.")
+            st.info("👈 Yukarıdaki menüden fikstür dosyanı yükle veya GitHub klasörüne `fixtures.xlsx` ekle.")
 
     with tab2:
         st.header("🔍 Tekil Takım ve Lig Analizi")

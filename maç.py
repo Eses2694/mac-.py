@@ -4,7 +4,7 @@ import numpy as np
 import glob
 
 st.set_page_config(page_title="Pro Oyun Tarzı Maç Analizi", layout="centered")
-st.title("⚽ Oyun Tarzı Eşleşme & Güncel Bülten Analizi (Pro)")
+st.title("⚽ Oyun Tarzı Eşleşme & Güncel Bülten Analizi (v3)")
 
 repo_excels = glob.glob("*.xlsx") + glob.glob("*.xls")
 auto_data = [f for f in repo_excels if "fixture" not in f.lower()]
@@ -52,6 +52,8 @@ def calculate_team_indices(df):
         ga = home_games['FTAG'].sum() + away_games['FTHG'].sum()
         ht_gf = (home_games['HTHG'].sum() + away_games['HTAG'].sum()) if 'HTHG' in df.columns else 0
         ht_ga = (home_games['HTAG'].sum() + away_games['HTHG'].sum()) if 'HTHG' in df.columns else 0
+        sh_gf = max(0, gf - ht_gf)
+        sh_ga = max(0, ga - ht_ga)
         hs = home_games['HS'].sum() if 'HS' in df.columns else 0
         as_ = away_games['AS'].sum() if 'AS' in df.columns else 0
         hs_against = home_games['AS'].sum() if 'AS' in df.columns else 0
@@ -68,7 +70,6 @@ def calculate_team_indices(df):
         af = away_games['AF'].sum() if 'AF' in df.columns else 0
         hy = home_games['HY'].sum() if 'HY' in df.columns else 0
         ay = away_games['AY'].sum() if 'AY' in df.columns else 0
-
         total_shots_match = (hs + as_ + hs_against + as_against) / total_games
         total_goals_match = (gf + ga) / total_games
         shot_ratio = (hs + as_) / max(1, (hs + as_ + hs_against + as_against))
@@ -78,6 +79,8 @@ def calculate_team_indices(df):
         vulnerability_raw = (ga * 2 + (hst_against + ast_against) * 0.5) / total_games
         clinical_raw = ((hst + ast) * 0.5 + gf * 1.5) / total_games
         first_half_raw = (ht_gf + ht_ga) / total_games
+        second_half_raw = (sh_gf + sh_ga) / total_games
+        chaos_raw = (abs(gf - ga) + (hy + ay) * 1.5 + total_shots_match * 0.3) / total_games
         
         stats.append({
             'Team': team,
@@ -87,7 +90,9 @@ def calculate_team_indices(df):
             'Korner_Raw': corners_match,
             'Kirilganlik_Raw': vulnerability_raw,
             'Bitiricilik_Raw': clinical_raw,
-            'IlkYari_Raw': first_half_raw
+            'IlkYari_Raw': first_half_raw,
+            'IkinciYari_Raw': second_half_raw,
+            'Kaos_Raw': chaos_raw
         })
         
     stats_df = pd.DataFrame(stats)
@@ -100,6 +105,8 @@ def calculate_team_indices(df):
     stats_df['Kontrol Endeksi (TCIX)'] = normalize(stats_df['Kontrol_Raw'])
     stats_df['Bitiricilik Endeksi (Clinical)'] = normalize(stats_df['Bitiricilik_Raw'])
     stats_df['İlk Yarı Hareketlilik (1H)'] = normalize(stats_df['IlkYari_Raw'])
+    stats_df['İkinci Yarı Patlama (2H)'] = normalize(stats_df['IkinciYari_Raw'])
+    stats_df['Kaos / Yüksek Sapma (Chaos)'] = normalize(stats_df['Kaos_Raw'])
     stats_df['Sertlik / Pres Endeksi'] = normalize(stats_df['Sertlik_Raw'])
     stats_df['Korner / Duran Top Endeksi'] = normalize(stats_df['Korner_Raw'])
     stats_df['Savunma Zafiyeti Endeksi'] = normalize(stats_df['Kirilganlik_Raw'])
@@ -177,7 +184,6 @@ def style_table(val):
     elif val == '?':
         return 'background-color: #fff3cd; color: black; font-weight: bold;'
     return ''
-
 if data_files:
     all_leagues_data = load_all_leagues(data_files)
     all_indices = {lg: calculate_team_indices(df) for lg, df in all_leagues_data.items()}
@@ -199,17 +205,18 @@ if data_files:
                 fixtures_df['Date_Str'] = pd.to_datetime(fixtures_df['Date'], dayfirst=True, errors='coerce').dt.strftime('%Y-%m-%d').fillna(fixtures_df['Date'].astype(str).str[:10])
                 
                 avail_dates = sorted(fixtures_df['Date_Str'].unique().tolist())
-                selected_dates = st.multiselect("📅 Tarih Filtresi (Boş bırakılırsa tüm bülten taranır):", avail_dates, default=avail_dates)
+                selected_dates = st.multiselect("📅 Tarih Filtresi (İstediğin günleri seç):", avail_dates, default=avail_dates)
                 if selected_dates:
                     fixtures_df = fixtures_df[fixtures_df['Date_Str'].isin(selected_dates)]
                 
                 index_options = [
                     'Tempo Endeksi (Pace)', 'Kontrol Endeksi (TCIX)', 'Bitiricilik Endeksi (Clinical)',
-                    'İlk Yarı Hareketlilik (1H)', 'Sertlik / Pres Endeksi', 'Korner / Duran Top Endeksi', 'Savunma Zafiyeti Endeksi'
+                    'İlk Yarı Hareketlilik (1H)', 'İkinci Yarı Patlama (2H)', 'Kaos / Yüksek Sapma (Chaos)',
+                    'Sertlik / Pres Endeksi', 'Korner / Duran Top Endeksi', 'Savunma Zafiyeti Endeksi'
                 ]
                 c1, c2, c3, c4 = st.columns(4)
                 with c1:
-                    selected_scan_idx = st.selectbox("Oyun Tarzı", ["Tümü (7 Endeks)"] + index_options)
+                    selected_scan_idx = st.selectbox("Oyun Tarzı", ["Tümü (9 Endeks)"] + index_options)
                 with c2:
                     scan_threshold = st.slider("Tarz Eşiği", 60, 95, 75, key="scan_th")
                 with c3:
@@ -227,7 +234,7 @@ if data_files:
                 with p4:
                     use_dynamic_scan = st.checkbox("⏳ Dinamik Puan", value=False)
                 
-                target_indices = index_options if selected_scan_idx == "Tümü (7 Endeks)" else [selected_scan_idx]
+                target_indices = index_options if selected_scan_idx == "Tümü (9 Endeks)" else [selected_scan_idx]
                 raw_signals = []
                 for _, row in fixtures_df.iterrows():
                     div = str(row.get('Div', '')).strip()
@@ -318,7 +325,6 @@ if data_files:
                             if s['_req_double'] and len(same_pref_teams) < 2:
                                 continue
                             raw_signals.append(s)
-
                 if raw_signals:
                     sig_df = pd.DataFrame(raw_signals).sort_values(by='Güven', ascending=False)
                     grouped_rows = []
@@ -376,7 +382,8 @@ if data_files:
         with tc3:
             selected_index = st.selectbox("3. Rakip Oyun Tarzı", [
                 'Tempo Endeksi (Pace)', 'Kontrol Endeksi (TCIX)', 'Bitiricilik Endeksi (Clinical)',
-                'İlk Yarı Hareketlilik (1H)', 'Sertlik / Pres Endeksi', 'Korner / Duran Top Endeksi', 'Savunma Zafiyeti Endeksi'
+                'İlk Yarı Hareketlilik (1H)', 'İkinci Yarı Patlama (2H)', 'Kaos / Yüksek Sapma (Chaos)',
+                'Sertlik / Pres Endeksi', 'Korner / Duran Top Endeksi', 'Savunma Zafiyeti Endeksi'
             ], key="t2_idx")
         with tc4:
             threshold = st.slider("4. Min. Endeks Eşiği", 50, 95, 75, key="t2_th")
@@ -421,4 +428,3 @@ if data_files:
                 st.dataframe(indices_df.sort_values(by=selected_index, ascending=False), use_container_width=True)
         else:
             st.warning(f"{selected_team} takımının seçilen kriterlere uygun oynadığı maç bulunamadı.")
-

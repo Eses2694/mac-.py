@@ -259,6 +259,45 @@ def style_table(val):
     elif val == '?':
         return 'background-color: #fff3cd; color: black; font-weight: bold;'
     return ''
+if data_files:
+    all_leagues_data = load_all_leagues(data_files)
+    all_indices = {lg: calculate_team_indices(df) for lg, df in all_leagues_data.items()}
+    winning_combos, bt_summary_df, bt_logs_df = get_auto_winning_combos(all_leagues_data)
+    
+    tab1, tab2, tab3, tab4 = st.tabs([
+        "🔥 Kazanan Sistem Bülteni",
+        "📈 Oran Büyütme (MS1 / 2.5 Üst)",
+        "🏆 16 Endeks Performansı",
+        "🔍 Tekil Takım Analizi"
+    ])
+    
+    with tab1:
+        if winning_combos:
+            st.success(f"🤖 **Otomatik %70+ Başarı Filtresi Aktif** ({len(winning_combos)} Kazanan Sistem devrede)")
+        else:
+            st.info("🤖 Arşivden yüksek başarılı kombinasyonlar yükleniyor...")
+            
+        if fixture_files:
+            fix_list = []
+            for f in fixture_files:
+                xls = pd.ExcelFile(f)
+                for sh in xls.sheet_names:
+                    fdf = pd.read_excel(f, sheet_name=sh)
+                    if 'HomeTeam' in fdf.columns and 'AwayTeam' in fdf.columns:
+                        if 'Div' not in fdf.columns:
+                            fdf['Div'] = sh
+                        fix_list.append(fdf)
+            if fix_list:
+                fixtures_df = pd.concat(fix_list, ignore_index=True).dropna(subset=['HomeTeam', 'AwayTeam'])
+                fixtures_df['Date_Str'] = pd.to_datetime(fixtures_df['Date'], dayfirst=True, errors='coerce').dt.strftime('%Y-%m-%d').fillna(fixtures_df['Date'].astype(str).str[:10])
+                
+                avail_dates = sorted(fixtures_df['Date_Str'].unique().tolist())
+                selected_dates = st.multiselect("📅 Tarih Seç:", avail_dates, default=avail_dates)
+                if selected_dates:
+                    fixtures_df = fixtures_df[fixtures_df['Date_Str'].isin(selected_dates)]
+                
+                opportunities = []
+                opp_df = pd.DataFrame()
                 for _, row in fixtures_df.iterrows():
                     div = str(row.get('Div', '')).strip()
                     home = str(row['HomeTeam']).strip()

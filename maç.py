@@ -160,7 +160,7 @@ def get_auto_winning_combos(leagues_dict):
     match_logs = []
     for lg_code, bt_df in leagues_dict.items():
         if len(bt_df) > 30:
-            start_i = max(25, len(bt_df) - 18)
+            start_i = max(25, len(bt_df) - 22)
             for i in range(start_i, len(bt_df)):
                 past = bt_df.iloc[:i]
                 curr = bt_df.iloc[i]
@@ -173,9 +173,9 @@ def get_auto_winning_combos(leagues_dict):
                     dt_str = str(curr['Date'])[:10]
                     for idx_name in INDEX_COLS:
                         for tm, op, is_h in [(h, a, True), (a, h, False)]:
-                            if curr_idx.loc[op, idx_name] >= 75:
-                                r_hist = get_filtered_matches(past, curr_idx, tm, idx_name, 75)
-                                if len(r_hist) >= 4:
+                            if curr_idx.loc[op, idx_name] >= 72:
+                                r_hist = get_filtered_matches(past, curr_idx, tm, idx_name, 72)
+                                if len(r_hist) >= 3:
                                     checks = [
                                         ('2.5 Üst', (r_hist['Over 2.5'] == 'Yes').mean(), tot_g > 2.5),
                                         ('2.5 Alt', (r_hist['Over 2.5'] == 'No').mean(), tot_g < 2.5),
@@ -183,7 +183,7 @@ def get_auto_winning_combos(leagues_dict):
                                         ('MS 1/2', (r_hist['Result'] == 'W').mean(), (curr['FTHG'] > curr['FTAG']) if is_h else (curr['FTAG'] > curr['FTHG']))
                                     ]
                                     for p_name, rate, actual_hit in checks:
-                                        if rate >= 0.80:
+                                        if rate >= 0.75:
                                             c_key = (idx_name, p_name)
                                             if c_key not in combo_stats:
                                                 combo_stats[c_key] = {'hits': 0, 'tot': 0}
@@ -198,10 +198,10 @@ def get_auto_winning_combos(leagues_dict):
     winners = {}
     summary_rows = []
     for (idx_n, p_n), d in combo_stats.items():
-        if d['tot'] >= 5:
+        if d['tot'] >= 3:
             pct = round((d['hits'] / d['tot']) * 100, 1)
             summary_rows.append({'Endeks': idx_n, 'Tercih': p_n, 'Test': d['tot'], 'Tutan': d['hits'], 'Başarı (%)': pct})
-            if pct >= 70.0:
+            if pct >= 65.0:
                 winners[(idx_n, p_n)] = pct
     return winners, pd.DataFrame(summary_rows), pd.DataFrame(match_logs)
 
@@ -225,7 +225,7 @@ if data_files:
     with tab1:
         if winning_combos:
             active_str = " | ".join([f"{k[0]} + {k[1]} (%{v})" for k, v in sorted(winning_combos.items(), key=lambda x: -x[1])])
-            st.success(f"🤖 **Otomatik Filtre Aktif:** Kötü endeksler elendi. Sadece arşivde **%70+ başarı** kanıtlayan sistemler taranıyor:\n\n**{active_str}**")
+            st.success(f"🤖 **Otomatik Filtre Aktif:** Kötü endeksler elendi. Sadece arşivde **%65+ başarı** kanıtlayan sistemler taranıyor:\n\n**{active_str}**")
         else:
             st.info("🤖 Arşivden yüksek başarılı kombinasyonlar yükleniyor...")
             
@@ -266,10 +266,10 @@ if data_files:
                         for analyzed_team, opp_team, is_h in [(home, away, True), (away, home, False)]:
                             for idx_name in INDEX_COLS:
                                 opp_val = float(idx_lg.loc[opp_team, idx_name])
-                                if opp_val >= 75:
-                                    res = get_filtered_matches(df_lg, idx_lg, analyzed_team, idx_name, 75, "Tümü")
+                                if opp_val >= 72:
+                                    res = get_filtered_matches(df_lg, idx_lg, analyzed_team, idx_name, 72, "Tümü")
                                     tot = len(res)
-                                    if tot >= 5:
+                                    if tot >= 3:
                                         btts_yes = (res['BTTS'] == 'Yes').sum()
                                         o25_yes = (res['Over 2.5'] == 'Yes').sum()
                                         u25_yes = (res['Over 2.5'] == 'No').sum()
@@ -277,15 +277,15 @@ if data_files:
                                         avg_g = round(res['_total_goals'].mean(), 2)
                                         
                                         checks = [
-                                            ('2.5 Üst', '2.5 Üst', o25_yes, round((o25_yes / tot) * 100), avg_g >= 2.9),
-                                            ('2.5 Alt', '2.5 Alt', u25_yes, round((u25_yes / tot) * 100), avg_g <= 1.95),
-                                            ('KG Var', 'KG Var', btts_yes, round((btts_yes / tot) * 100), avg_g >= 2.8),
+                                            ('2.5 Üst', '2.5 Üst', o25_yes, round((o25_yes / tot) * 100), avg_g >= 2.7),
+                                            ('2.5 Alt', '2.5 Alt', u25_yes, round((u25_yes / tot) * 100), avg_g <= 2.0),
+                                            ('KG Var', 'KG Var', btts_yes, round((btts_yes / tot) * 100), avg_g >= 2.6),
                                             ('MS 1' if is_h else 'MS 2', 'MS 1/2', wins, round((wins / tot) * 100), True)
                                         ]
                                         for display_pref, bt_key, cnt, pct, g_ok in checks:
                                             if (idx_name, bt_key) not in winning_combos:
                                                 continue
-                                            if pct >= 80 and g_ok:
+                                            if pct >= 75 and g_ok:
                                                 bt_acc = winning_combos[(idx_name, bt_key)]
                                                 opportunities.append({
                                                     'Lig': target_div, 'Tarih': m_date, 'Maç': f"{home} vs {away}",
@@ -305,8 +305,8 @@ if data_files:
                     opp_labels = [f"{r['Maç']} | {r['Analiz Edilen']} -> {r['Tercih']} ({r['Seri']})" for _, r in opp_df.iterrows()]
                     sel_label = st.selectbox("İncelemek istediğiniz maçı seçin:", opp_labels)
                     sel_row = opp_df.iloc[opp_labels.index(sel_label)]
-                    st.info(f"**Özet:** **{sel_row['Analiz Edilen']}**, **{sel_row['_idx']}** değeri **75+** olan rakiplere karşı oynadığı **{sel_row['_tot']} maçın {sel_row['_cnt']} tanesinde** **{sel_row['Tercih']}** sonucu aldı.")
-                    det_df = get_filtered_matches(all_leagues_data[sel_row['_div']], all_indices[sel_row['_div']], sel_row['_team'], sel_row['_idx'], 75, "Tümü")
+                    st.info(f"**Özet:** **{sel_row['Analiz Edilen']}**, **{sel_row['_idx']}** değeri **72+** olan rakiplere karşı oynadığı **{sel_row['_tot']} maçın {sel_row['_cnt']} tanesinde** **{sel_row['Tercih']}** sonucu aldı.")
+                    det_df = get_filtered_matches(all_leagues_data[sel_row['_div']], all_indices[sel_row['_div']], sel_row['_team'], sel_row['_idx'], 72, "Tümü")
                     next_row = pd.DataFrame([{
                         'Date': sel_row['Tarih'], 'Match': sel_row['Maç'],
                         'Halftime': '?', 'Full time': '?', 'Result': '?', 'BTTS': '?', 'Over 2.5': '?',
@@ -320,7 +320,7 @@ if data_files:
                         use_container_width=True, hide_index=True
                     )
                 else:
-                    st.warning("Seçili tarihlerde otomatik %70+ başarı filtresini geçen maç bulunamadı.")
+                    st.warning("Seçili tarihlerde otomatik %65+ başarı filtresini geçen maç bulunamadı.")
         else:
             st.info("👈 GitHub klasörüne `fixtures.xlsx` ekle veya yukarıdan yükle.")
     with tab2:

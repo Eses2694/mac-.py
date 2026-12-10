@@ -268,19 +268,21 @@ if data_files:
                     st.warning("Bu filtrelerle eşleşen maç bulunamadı. Min. Maç Sayısını 4'e veya Puan Eşiğini 70'e çekebilirsin.")
         else:
             st.info("👈 GitHub klasörüne `fixtures.xlsx` ekle veya yukarıdan yükle.")
-    with tab2:
-        st.header("🏆 2026-2027 Arşivi Otomatik Backtest")
-        st.markdown("Güncel bültenden bağımsız olarak, doğrudan **oynanmış 2026-2027 maç arşivini** otomatik test eder ve tutan/yatan maçları listeler.")
-        bt_last_n = st.slider("Her Ligden Test Edilecek Oynanmış Maç Sayısı:", 10, 60, 25)
+        with tab2:
+        st.header("🏆 2026-2027 Arşivi Backtest")
+        st.markdown("Oynanmış **2026-2027 maç arşivini** tarayarak hangi endeksin geçmişte ne kadar tuttuğunu hesaplar.")
+        bt_last_n = st.slider("Her Ligden Test Edilecek Son Maç Sayısı:", 10, 40, 15)
         
-        @st.cache_data
-        def run_archive_backtest(leagues_dict, n_games):
+        if st.button("🚀 Arşiv Testini Başlat (10 Saniye Sürer)", type="primary"):
             summary_stats = {idx_n: {'hits': 0, 'tot': 0} for idx_n in INDEX_COLS}
             combo_stats = {}
             match_logs = []
-            for lg_code, bt_df in leagues_dict.items():
+            prog = st.progress(0)
+            total_lgs = len(all_leagues_data)
+            
+            for l_idx, (lg_code, bt_df) in enumerate(all_leagues_data.items()):
                 if len(bt_df) > 30:
-                    start_i = max(20, len(bt_df) - n_games)
+                    start_i = max(25, len(bt_df) - bt_last_n)
                     for i in range(start_i, len(bt_df)):
                         past = bt_df.iloc[:i]
                         curr = bt_df.iloc[i]
@@ -316,32 +318,27 @@ if data_files:
                                                         'Endeks': idx_name, 'Tahmin': p_name,
                                                         'Skor': ft_str, 'Durum': '✅ TUTTU' if actual_hit else '❌ YATTI'
                                                     })
-            return summary_stats, combo_stats, pd.DataFrame(match_logs)
-
-        with st.spinner("2026-2027 maç arşivi taranıyor..."):
-            s_stats, c_stats, logs_df = run_archive_backtest(all_leagues_data, bt_last_n)
+                prog.progress((l_idx + 1) / total_lgs)
+                
+            res_list = []
+            for idx_n, d in summary_stats.items():
+                pct = round((d['hits'] / d['tot']) * 100, 1) if d['tot'] > 0 else 0.0
+                res_list.append({'Endeks Adı': idx_n, 'Test Edilen Maç': d['tot'], 'Tutan': d['hits'], 'Başarı Oranı (%)': pct})
+            st.subheader("📊 1. Genel Endeks Başarı Sıralaması")
+            st.dataframe(pd.DataFrame(res_list).sort_values(by='Başarı Oranı (%)', ascending=False), use_container_width=True, hide_index=True)
             
-        res_list = []
-        for idx_n, d in s_stats.items():
-            pct = round((d['hits'] / d['tot']) * 100, 1) if d['tot'] > 0 else 0.0
-            res_list.append({'Endeks Adı': idx_n, 'Test Edilen Maç': d['tot'], 'Tutan': d['hits'], 'Başarı Oranı (%)': pct})
-        st.subheader("📊 1. Genel Endeks Başarı Sıralaması (Arşiv Sonuçları)")
-        st.dataframe(pd.DataFrame(res_list).sort_values(by='Başarı Oranı (%)', ascending=False), use_container_width=True, hide_index=True)
-        
-        combo_list = []
-        for (idx_n, p_n), d in c_stats.items():
-            if d['tot'] >= 5:
-                pct = round((d['hits'] / d['tot']) * 100, 1)
-                combo_list.append({'Endeks Adı': idx_n, 'Bahis Türü': p_n, 'Test Maçı': d['tot'], 'Tutan': d['hits'], 'Başarı (%)': pct})
-        if combo_list:
-            st.subheader("🎯 2. En Başarılı Endeks + Bahis Kombinasyonları")
-            st.dataframe(pd.DataFrame(combo_list).sort_values(by='Başarı (%)', ascending=False), use_container_width=True, hide_index=True)
-            
-        if len(logs_df) > 0:
-            st.subheader("📋 3. Arşivde Test Edilen Geçmiş Maçların Listesi")
-            f_idx = st.selectbox("Sadece belirli bir endeksin maçlarını gör:", ["Tümü"] + INDEX_COLS)
-            show_logs = logs_df if f_idx == "Tümü" else logs_df[logs_df['Endeks'] == f_idx]
-            st.dataframe(show_logs.tail(200), use_container_width=True, hide_index=True)
+            combo_list = []
+            for (idx_n, p_n), d in combo_stats.items():
+                if d['tot'] >= 5:
+                    pct = round((d['hits'] / d['tot']) * 100, 1)
+                    combo_list.append({'Endeks Adı': idx_n, 'Bahis Türü': p_n, 'Test Maçı': d['tot'], 'Tutan': d['hits'], 'Başarı (%)': pct})
+            if combo_list:
+                st.subheader("🎯 2. En Başarılı Endeks + Bahis Kombinasyonları")
+                st.dataframe(pd.DataFrame(combo_list).sort_values(by='Başarı (%)', ascending=False), use_container_width=True, hide_index=True)
+                
+            if match_logs:
+                st.subheader("📋 3. Arşivde Test Edilen Geçmiş Maçların Listesi")
+                st.dataframe(pd.DataFrame(match_logs).tail(200), use_container_width=True, hide_index=True)
 
     with tab3:
         st.header("🔍 Tekil Takım ve Lig Analizi")

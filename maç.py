@@ -268,7 +268,7 @@ if data_files:
                     st.warning("Bu filtrelerle eşleşen maç bulunamadı. Min. Maç Sayısını 4'e veya Puan Eşiğini 70'e çekebilirsin.")
         else:
             st.info("👈 GitHub klasörüne `fixtures.xlsx` ekle veya yukarıdan yükle.")
-        with tab2:
+           with tab2:
         st.header("🏆 2026-2027 Arşivi Backtest")
         st.markdown("Oynanmış **2026-2027 maç arşivini** tarayarak hangi endeksin geçmişte ne kadar tuttuğunu hesaplar.")
         bt_last_n = st.slider("Her Ligden Test Edilecek Son Maç Sayısı:", 10, 40, 15)
@@ -308,11 +308,14 @@ if data_files:
                                             for p_name, rate, actual_hit in checks:
                                                 if rate >= 0.80:
                                                     summary_stats[idx_name]['tot'] += 1
-                                                    if actual_hit: summary_stats[idx_name]['hits'] += 1
+                                                    if actual_hit:
+                                                        summary_stats[idx_name]['hits'] += 1
                                                     c_key = (idx_name, p_name)
-                                                    if c_key not in combo_stats: combo_stats[c_key] = {'hits': 0, 'tot': 0}
+                                                    if c_key not in combo_stats:
+                                                        combo_stats[c_key] = {'hits': 0, 'tot': 0}
                                                     combo_stats[c_key]['tot'] += 1
-                                                    if actual_hit: combo_stats[c_key]['hits'] += 1
+                                                    if actual_hit:
+                                                        combo_stats[c_key]['hits'] += 1
                                                     match_logs.append({
                                                         'Lig': lg_code, 'Tarih': dt_str, 'Maç': f"{h} vs {a}",
                                                         'Endeks': idx_name, 'Tahmin': p_name,

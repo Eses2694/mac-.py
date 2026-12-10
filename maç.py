@@ -268,7 +268,7 @@ if data_files:
                     st.warning("Bu filtrelerle eşleşen maç bulunamadı. Min. Maç Sayısını 4'e veya Puan Eşiğini 70'e çekebilirsin.")
         else:
             st.info("👈 GitHub klasörüne `fixtures.xlsx` ekle veya yukarıdan yükle.")
-           with tab2:
+    with tab2:
         st.header("🏆 2026-2027 Arşivi Backtest")
         st.markdown("Oynanmış **2026-2027 maç arşivini** tarayarak hangi endeksin geçmişte ne kadar tuttuğunu hesaplar.")
         bt_last_n = st.slider("Her Ligden Test Edilecek Son Maç Sayısı:", 10, 40, 15)

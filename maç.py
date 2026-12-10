@@ -45,65 +45,66 @@ def calculate_team_indices(df):
     
     stats = []
     for team in teams:
-        home_games = df[df['HomeTeam'] == team]
-        away_games = df[df['AwayTeam'] == team]
-        total_games = len(home_games) + len(away_games)
-        if total_games == 0:
+        hg = df[df['HomeTeam'] == team]
+        ag = df[df['AwayTeam'] == team]
+        tot_g_cnt = len(hg) + len(ag)
+        if tot_g_cnt == 0:
             continue
-        gf = home_games['FTHG'].sum() + away_games['FTAG'].sum()
-        ga = home_games['FTAG'].sum() + away_games['FTHG'].sum()
-        ht_gf = (home_games['HTHG'].sum() + away_games['HTAG'].sum()) if 'HTHG' in df.columns else 0
-        ht_ga = (home_games['HTAG'].sum() + away_games['HTHG'].sum()) if 'HTHG' in df.columns else 0
+        gf = hg['FTHG'].sum() + ag['FTAG'].sum()
+        ga = hg['FTAG'].sum() + ag['FTHG'].sum()
+        ht_gf = (hg['HTHG'].sum() + ag['HTAG'].sum()) if 'HTHG' in df.columns else 0
+        ht_ga = (hg['HTAG'].sum() + ag['HTHG'].sum()) if 'HTHG' in df.columns else 0
         sh_gf, sh_ga = max(0, gf - ht_gf), max(0, ga - ht_ga)
         
-        hs = home_games['HS'].sum() if 'HS' in df.columns else 0
-        as_ = away_games['AS'].sum() if 'AS' in df.columns else 0
-        hs_ag = home_games['AS'].sum() if 'AS' in df.columns else 0
-        as_ag = away_games['HS'].sum() if 'HS' in df.columns else 0
-        hst = home_games['HST'].sum() if 'HST' in df.columns else 0
-        ast = away_games['AST'].sum() if 'AST' in df.columns else 0
-        hst_ag = home_games['AST'].sum() if 'AST' in df.columns else 0
-        ast_ag = away_games['HST'].sum() if 'HST' in df.columns else 0
-        hc = home_games['HC'].sum() if 'HC' in df.columns else 0
-        ac = away_games['AC'].sum() if 'AC' in df.columns else 0
-        hc_ag = home_games['AC'].sum() if 'AC' in df.columns else 0
-        ac_ag = away_games['HC'].sum() if 'HC' in df.columns else 0
+        hs = hg['HS'].sum() if 'HS' in df.columns else 0
+        as_ = ag['AS'].sum() if 'AS' in df.columns else 0
+        hs_ag = hg['AS'].sum() if 'AS' in df.columns else 0
+        as_ag = ag['HS'].sum() if 'HS' in df.columns else 0
+        hst = hg['HST'].sum() if 'HST' in df.columns else 0
+        ast = ag['AST'].sum() if 'AST' in df.columns else 0
+        hst_ag = hg['AST'].sum() if 'AST' in df.columns else 0
+        ast_ag = ag['HST'].sum() if 'HST' in df.columns else 0
+        hc = hg['HC'].sum() if 'HC' in df.columns else 0
+        ac = ag['AC'].sum() if 'AC' in df.columns else 0
+        hc_ag = hg['AC'].sum() if 'AC' in df.columns else 0
+        ac_ag = ag['HC'].sum() if 'HC' in df.columns else 0
         
-        tot_s = (hs + as_ + hs_ag + as_ag) / total_games
-        tot_sot = (hst + ast + hst_ag + ast_ag) / total_games
-        tot_g = (gf + ga) / total_games
+        tot_s = (hs + as_ + hs_ag + as_ag) / tot_g_cnt
+        tot_sot = (hst + ast + hst_ag + ast_ag) / tot_g_cnt
+        tot_g = (gf + ga) / tot_g_cnt
         shot_dom = (hs + as_) / max(1, (hs + as_ + hs_ag + as_ag))
         sot_dom = (hst + ast) / max(1, (hst + ast + hst_ag + ast_ag))
         corner_dom = (hc + ac) / max(1, (hc + ac + hc_ag + ac_ag))
         
-        # 3 Yeni İleri Seviye Endeks Hesaplaması
         shot_quality = ((hst + ast) / max(1, (hs + as_))) * 100
         
         all_t = df[(df['HomeTeam'] == team) | (df['AwayTeam'] == team)].tail(5)
-        rec_sot = sum((r['HST'] if r['HomeTeam']==team else r['AST']) for _, r in all_t.iterrows()) / max(1, len(all_t)) if 'HST' in df.columns else 0
-        rec_g = sum((r['FTHG'] if r['HomeTeam']==team else r['FTAG']) for _, r in all_t.iterrows()) / max(1, len(all_t))
-        momentum_raw = (rec_sot * 0.6 + rec_g * 2.0) - ((hst + ast) / total_games * 0.4 + (gf / total_games) * 1.2)
+        is_h_mask = (all_t['HomeTeam'] == team)
+        rec_g = (all_t['FTHG'].where(is_h_mask, all_t['FTAG'])).mean() if len(all_t) > 0 else 0
+        rec_sot = (all_t['HST'].where(is_h_mask, all_t['AST'])).mean() if ('HST' in df.columns and len(all_t) > 0) else 0
+        momentum_raw = (rec_sot * 0.6 + rec_g * 2.0) - ((hst + ast) / tot_g_cnt * 0.4 + (gf / tot_g_cnt) * 1.2)
         
         odds_val_raw = 0.0
         if h_odds_col and a_odds_col:
-            h_imp = (1.0 / home_games[h_odds_col].replace(0, np.nan)).mean() if len(home_games) > 0 else 0.4
-            a_imp = (1.0 / away_games[a_odds_col].replace(0, np.nan)).mean() if len(away_games) > 0 else 0.4
-            avg_imp = np.nanmean([h_imp, a_imp]) if not np.isnan([h_imp, a_imp]).all() else 0.4
+            h_imp = (1.0 / hg[h_odds_col].replace(0, np.nan)).mean() if len(hg) > 0 else np.nan
+            a_imp = (1.0 / ag[a_odds_col].replace(0, np.nan)).mean() if len(ag) > 0 else np.nan
+            vals = [v for v in [h_imp, a_imp] if pd.notna(v)]
+            avg_imp = sum(vals) / len(vals) if vals else 0.4
             odds_val_raw = (sot_dom * 100) - (avg_imp * 100)
             
         stats.append({
             'Team': team,
             'Control_Raw': (shot_dom * 0.45 + sot_dom * 0.35 + corner_dom * 0.20) * 100,
-            'xG_Raw': ((hst + ast) * 0.4 + (hc + ac) * 0.15 + gf * 0.8) / total_games,
+            'xG_Raw': ((hst + ast) * 0.4 + (hc + ac) * 0.15 + gf * 0.8) / tot_g_cnt,
             'ShotQ_Raw': shot_quality,
             'Mom_Raw': momentum_raw,
             'OddsV_Raw': odds_val_raw,
             'Pace_Raw': tot_s * 0.45 + tot_sot * 0.9 + tot_g * 3.5,
-            'Leak_Raw': ((hst_ag + ast_ag) * 0.4 + ga * 1.5) / total_games,
-            'H1_Raw': (ht_gf + ht_ga) / total_games,
-            'H2_Raw': (sh_gf + sh_ga) / total_games,
+            'Leak_Raw': ((hst_ag + ast_ag) * 0.4 + ga * 1.5) / tot_g_cnt,
+            'H1_Raw': (ht_gf + ht_ga) / tot_g_cnt,
+            'H2_Raw': (sh_gf + sh_ga) / tot_g_cnt,
             'Lock_Raw': 100.0 / max(0.5, tot_g * 2.5 + tot_sot * 0.4),
-            'Dom_Raw': ((gf - ga) * 2 + (hst + ast - hst_ag - ast_ag) * 0.5) / total_games
+            'Dom_Raw': ((gf - ga) * 2 + (hst + ast - hst_ag - ast_ag) * 0.5) / tot_g_cnt
         })
         
     stats_df = pd.DataFrame(stats)

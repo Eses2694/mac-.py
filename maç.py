@@ -3,8 +3,8 @@ import pandas as pd
 import numpy as np
 import glob
 
-st.set_page_config(page_title="Pro Oyun Tarzı Maç Analizi", layout="centered")
-st.title("⚽ Oyun Tarzı Eşleşme & Güncel Bülten Analizi (v3)")
+st.set_page_config(page_title="Pro Oyun Tarzı Maç Analizi v4", layout="centered")
+st.title("⚽ Oyun Tarzı Eşleşme & Güncel Bülten Analizi (v4)")
 
 repo_excels = glob.glob("*.xlsx") + glob.glob("*.xls")
 auto_data = [f for f in repo_excels if "fixture" not in f.lower()]
@@ -37,7 +37,6 @@ def load_all_leagues(files):
                     df_played = df_played.sort_values('Date_dt').reset_index(drop=True)
                     all_dfs[sheet] = df_played
     return all_dfs
-
 def calculate_team_indices(df):
     teams = pd.unique(df[['HomeTeam', 'AwayTeam']].values.ravel('K'))
     teams = [t for t in teams if pd.notna(t)]
@@ -70,6 +69,7 @@ def calculate_team_indices(df):
         af = away_games['AF'].sum() if 'AF' in df.columns else 0
         hy = home_games['HY'].sum() if 'HY' in df.columns else 0
         ay = away_games['AY'].sum() if 'AY' in df.columns else 0
+        
         total_shots_match = (hs + as_ + hs_against + as_against) / total_games
         total_goals_match = (gf + ga) / total_games
         shot_ratio = (hs + as_) / max(1, (hs + as_ + hs_against + as_against))
@@ -81,6 +81,8 @@ def calculate_team_indices(df):
         first_half_raw = (ht_gf + ht_ga) / total_games
         second_half_raw = (sh_gf + sh_ga) / total_games
         chaos_raw = (abs(gf - ga) + (hy + ay) * 1.5 + total_shots_match * 0.3) / total_games
+        xg_proxy_raw = ((hst + ast) * 0.35 + (hs + as_) * 0.08 + (hc + ac) * 0.12) / total_games
+        lockdown_raw = 100.0 / max(0.5, total_goals_match * 2.5 + total_shots_match * 0.15)
         
         stats.append({
             'Team': team,
@@ -92,7 +94,9 @@ def calculate_team_indices(df):
             'Bitiricilik_Raw': clinical_raw,
             'IlkYari_Raw': first_half_raw,
             'IkinciYari_Raw': second_half_raw,
-            'Kaos_Raw': chaos_raw
+            'Kaos_Raw': chaos_raw,
+            'xG_Raw': xg_proxy_raw,
+            'Kilit_Raw': lockdown_raw
         })
         
     stats_df = pd.DataFrame(stats)
@@ -101,6 +105,8 @@ def calculate_team_indices(df):
             return 50.0
         return round(((col - col.min()) / (col.max() - col.min())) * 100, 1)
         
+    stats_df['xG Kalitesi (xG Proxy)'] = normalize(stats_df['xG_Raw'])
+    stats_df['Kilit / Kısır Maç (Lockdown)'] = normalize(stats_df['Kilit_Raw'])
     stats_df['Tempo Endeksi (Pace)'] = normalize(stats_df['Tempo_Raw'])
     stats_df['Kontrol Endeksi (TCIX)'] = normalize(stats_df['Kontrol_Raw'])
     stats_df['Bitiricilik Endeksi (Clinical)'] = normalize(stats_df['Bitiricilik_Raw'])
@@ -111,19 +117,19 @@ def calculate_team_indices(df):
     stats_df['Korner / Duran Top Endeksi'] = normalize(stats_df['Korner_Raw'])
     stats_df['Savunma Zafiyeti Endeksi'] = normalize(stats_df['Kirilganlik_Raw'])
     return stats_df.set_index('Team')
-
 def get_odds_col(df):
     for c in ['B365H', 'AvgH', 'PSH', 'BWH', 'IWH']:
         if c in df.columns:
             return c, c[:-1] + 'A'
     return None, None
 
-def get_venue_scoring_rate(df_played, team, is_home_venue, last_n=5):
+def get_venue_profile(df_played, team, is_home_venue, last_n=5):
     sub = df_played[df_played['HomeTeam'] == team].tail(last_n) if is_home_venue else df_played[df_played['AwayTeam'] == team].tail(last_n)
     if len(sub) == 0:
-        return 0.0
+        return 0.0, 1.0
     scored = sum(1 for _, r in sub.iterrows() if (r['FTHG'] if is_home_venue else r['FTAG']) > 0)
-    return scored / len(sub)
+    clean_sheet = sum(1 for _, r in sub.iterrows() if (r['FTAG'] if is_home_venue else r['FTHG']) == 0)
+    return scored / len(sub), clean_sheet / len(sub)
 
 def get_filtered_matches(df_played, indices_df, team, index_name, threshold, venue="Tümü", dynamic_mode=False, target_odds_ratio=None):
     if venue == "Sadece İç Saha":
@@ -210,13 +216,14 @@ if data_files:
                     fixtures_df = fixtures_df[fixtures_df['Date_Str'].isin(selected_dates)]
                 
                 index_options = [
+                    'xG Kalitesi (xG Proxy)', 'Kilit / Kısır Maç (Lockdown)',
                     'Tempo Endeksi (Pace)', 'Kontrol Endeksi (TCIX)', 'Bitiricilik Endeksi (Clinical)',
                     'İlk Yarı Hareketlilik (1H)', 'İkinci Yarı Patlama (2H)', 'Kaos / Yüksek Sapma (Chaos)',
                     'Sertlik / Pres Endeksi', 'Korner / Duran Top Endeksi', 'Savunma Zafiyeti Endeksi'
                 ]
                 c1, c2, c3, c4 = st.columns(4)
                 with c1:
-                    selected_scan_idx = st.selectbox("Oyun Tarzı", ["Tümü (9 Endeks)"] + index_options)
+                    selected_scan_idx = st.selectbox("Oyun Tarzı", ["Tümü (11 Endeks)"] + index_options)
                 with c2:
                     scan_threshold = st.slider("Tarz Eşiği", 60, 95, 75, key="scan_th")
                 with c3:
@@ -234,7 +241,7 @@ if data_files:
                 with p4:
                     use_dynamic_scan = st.checkbox("⏳ Dinamik Puan", value=False)
                 
-                target_indices = index_options if selected_scan_idx == "Tümü (9 Endeks)" else [selected_scan_idx]
+                target_indices = index_options if selected_scan_idx == "Tümü (11 Endeks)" else [selected_scan_idx]
                 raw_signals = []
                 for _, row in fixtures_df.iterrows():
                     div = str(row.get('Div', '')).strip()
@@ -260,9 +267,10 @@ if data_files:
                             if use_odds_filter:
                                 f_ratio = h_odd / max(0.1, a_odd)
                         
-                        h_home_sc = get_venue_scoring_rate(df_lg, home, True, 5)
-                        a_away_sc = get_venue_scoring_rate(df_lg, away, False, 5)
-                        both_can_score = (h_home_sc >= 0.60 and a_away_sc >= 0.60 and not heavy_favorite)
+                        h_sc, h_cs = get_venue_profile(df_lg, home, True, 5)
+                        a_sc, a_cs = get_venue_profile(df_lg, away, False, 5)
+                        is_locked_match = (idx_lg.loc[home, 'Kilit / Kısır Maç (Lockdown)'] >= 72 or idx_lg.loc[away, 'Kilit / Kısır Maç (Lockdown)'] >= 72)
+                        both_can_score = (h_sc >= 0.60 and a_sc >= 0.60 and h_cs <= 0.40 and a_cs <= 0.40 and not heavy_favorite and not is_locked_match)
                         
                         match_signals = []
                         for analyzed_team, opp_team, v_mode in [(home, away, "Sadece İç Saha"), (away, home, "Sadece Deplasman")]:
@@ -286,11 +294,9 @@ if data_files:
                                         losses = (res['Result'] == 'L').sum()
                                         unbeaten = wins + draws
                                         avg_g = round(res['_total_goals'].mean(), 2)
-                                        
                                         win_lbl = "MS 1" if is_h else "MS 2"
                                         unb_lbl = "1X" if is_h else "X2"
                                         los_lbl = "MS 2" if is_h else "MS 1"
-                                        
                                         checks = [
                                             (win_lbl, wins, round((wins / tot) * 100), True),
                                             (unb_lbl, unbeaten, round((unbeaten / tot) * 100), False),
@@ -302,11 +308,12 @@ if data_files:
                                         ]
                                         if len(ht_valid) >= min_matches:
                                             checks.append(('İY 0.5 Üst', ht05_yes, round((ht05_yes / len(ht_valid)) * 100), False))
-                                            
                                         for label_t, count_t, pct_t, req_double in checks:
                                             if pct_t < min_win_rate:
                                                 continue
                                             if label_t == 'KG Var' and not both_can_score:
+                                                continue
+                                            if label_t in ['2.5 Üst', 'İY 0.5 Üst'] and is_locked_match:
                                                 continue
                                             conf_score = min(100, round(pct_t * 0.7 + min(tot, 8) * 3.5))
                                             match_signals.append({
@@ -368,7 +375,6 @@ if data_files:
                     st.warning("Bu filtrelerle eşleşen maç bulunamadı. Kaydırıcılardan eşik veya min. maç sayısını biraz düşürebilirsin.")
         else:
             st.info("👈 Yukarıdaki menüden fikstür dosyanı yükle veya GitHub klasörüne `fixtures.xlsx` ekle.")
-
     with tab2:
         st.header("🔍 Tekil Takım ve Lig Analizi")
         tc1, tc2, tc3, tc4, tc5 = st.columns(5)
@@ -381,6 +387,7 @@ if data_files:
             selected_team = st.selectbox("2. Analiz Edilecek Takım", teams_list, key="t2_tm")
         with tc3:
             selected_index = st.selectbox("3. Rakip Oyun Tarzı", [
+                'xG Kalitesi (xG Proxy)', 'Kilit / Kısır Maç (Lockdown)',
                 'Tempo Endeksi (Pace)', 'Kontrol Endeksi (TCIX)', 'Bitiricilik Endeksi (Clinical)',
                 'İlk Yarı Hareketlilik (1H)', 'İkinci Yarı Patlama (2H)', 'Kaos / Yüksek Sapma (Chaos)',
                 'Sertlik / Pres Endeksi', 'Korner / Duran Top Endeksi', 'Savunma Zafiyeti Endeksi'

@@ -2,9 +2,10 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import glob
+import math
 
-st.set_page_config(page_title="Taktiksel Oyun Tarzı Analizi", layout="centered")
-st.title("⚽ Taktiksel Oyun Tarzı & Otomatik Başarı Analizi")
+st.set_page_config(page_title="Poisson & Taktiksel Maç Analizi", layout="centered")
+st.title("⚽ Taktiksel Eşleşme & Poisson Gol Motoru")
 
 repo_excels = glob.glob("*.xlsx") + glob.glob("*.xls")
 auto_data = [f for f in repo_excels if "fixture" not in f.lower()]
@@ -34,6 +35,7 @@ def load_all_leagues(files):
                     df_played = df_played.sort_values('Date_dt').reset_index(drop=True)
                     all_dfs[sheet] = df_played
     return all_dfs
+
 def calculate_team_indices(df):
     teams = pd.unique(df[['HomeTeam', 'AwayTeam']].values.ravel('K'))
     teams = [t for t in teams if pd.notna(t)]
@@ -51,6 +53,7 @@ def calculate_team_indices(df):
         ga = hg['FTAG'].sum() + ag['FTHG'].sum()
         ht_gf = (hg['HTHG'].sum() + ag['HTAG'].sum()) if 'HTHG' in df.columns else 0
         ht_ga = (hg['HTAG'].sum() + ag['HTHG'].sum()) if 'HTHG' in df.columns else 0
+        sh_gf, sh_ga = max(0, gf - ht_gf), max(0, ga - ht_ga)
         
         hs = hg['HS'].sum() if 'HS' in df.columns else 0
         as_ = ag['AS'].sum() if 'AS' in df.columns else 0
@@ -76,8 +79,6 @@ def calculate_team_indices(df):
         sot_dom = (hst + ast) / max(1, (hst + ast + hst_ag + ast_ag))
         corner_dom = (hc + ac) / max(1, (hc + ac + hc_ag + ac_ag))
         shot_quality = ((hst + ast) / max(1, (hs + as_))) * 100
-        
-        # Topu Rakibe Bırakan / Kontra Kimliği (Düşük şut/korner payı + yüksek verimlilik)
         low_poss_counter = ((1.0 - (shot_dom * 0.6 + corner_dom * 0.4)) * 70) + (shot_quality * 0.3)
         
         all_t = df[(df['HomeTeam'] == team) | (df['AwayTeam'] == team)].tail(5)
@@ -85,6 +86,9 @@ def calculate_team_indices(df):
         rec_g = (all_t['FTHG'].where(is_h_mask, all_t['FTAG'])).mean() if len(all_t) > 0 else 0
         rec_sot = (all_t['HST'].where(is_h_mask, all_t['AST'])).mean() if ('HST' in df.columns and len(all_t) > 0) else 0
         momentum_raw = (rec_sot * 0.6 + rec_g * 2.0) - ((hst + ast) / tot_g_cnt * 0.4 + (gf / tot_g_cnt) * 1.2)
+        
+        away_pts = sum(3 if r['FTAG'] > r['FTHG'] else (1 if r['FTAG'] == r['FTHG'] else 0) for _, r in ag.iterrows()) / max(1, len(ag))
+        home_pts = sum(3 if r['FTHG'] > r['FTAG'] else (1 if r['FTHG'] == r['FTAG'] else 0) for _, r in hg.iterrows()) / max(1, len(hg))
         
         odds_val_raw = 0.0
         if h_odds_col and a_odds_col:
@@ -103,9 +107,13 @@ def calculate_team_indices(df):
             'ShotQ_Raw': shot_quality,
             'Mom_Raw': momentum_raw,
             'OddsV_Raw': odds_val_raw,
+            'Trans_Raw': ((hst + ast) * 0.5 + (hst_ag + ast_ag) * 0.5) / tot_g_cnt,
+            'AwayRes_Raw': away_pts * 25 + (ag['FTAG'].mean() if len(ag)>0 else 0) * 15,
+            'HomeFort_Raw': home_pts * 25 - (hg['FTAG'].mean() if len(hg)>0 else 0) * 15,
+            'H1_Raw': (ht_gf + ht_ga) / tot_g_cnt,
+            'H2_Raw': (sh_gf + sh_ga) / tot_g_cnt,
             'Press_Raw': ((hf + af) + (hy + ay) * 2.5) / tot_g_cnt,
             'Corner_Raw': (hc + ac + hc_ag + ac_ag) / tot_g_cnt,
-            'H1_Raw': (ht_gf + ht_ga) / tot_g_cnt,
             'Lock_Raw': 100.0 / max(0.5, tot_g * 2.5 + tot_sot * 0.4),
             'Leak_Raw': ((hst_ag + ast_ag) * 0.4 + ga * 1.5) / tot_g_cnt
         })
@@ -123,20 +131,42 @@ def calculate_team_indices(df):
     stats_df['Şut Kalitesi / İsabet'] = normalize(stats_df['ShotQ_Raw'])
     stats_df['Son 5 Maç Form İvmesi'] = normalize(stats_df['Mom_Raw'])
     stats_df['Oran Sapması / Değer'] = normalize(stats_df['OddsV_Raw'])
+    stats_df['Açık Oyun / Geçiş Hücumu'] = normalize(stats_df['Trans_Raw'])
+    stats_df['Deplasman Direnci (Away)'] = normalize(stats_df['AwayRes_Raw'])
+    stats_df['Ev Sahibi Kalesi (Home)'] = normalize(stats_df['HomeFort_Raw'])
+    stats_df['İlk Yarı Hareketlilik'] = normalize(stats_df['H1_Raw'])
+    stats_df['İkinci Yarı Çözülmesi'] = normalize(stats_df['H2_Raw'])
     stats_df['Yüksek Pres / Sertlik'] = normalize(stats_df['Press_Raw'])
     stats_df['Duran Top / Korner Baskısı'] = normalize(stats_df['Corner_Raw'])
-    stats_df['İlk Yarı Hareketlilik'] = normalize(stats_df['H1_Raw'])
     stats_df['Kilit / Kısır Maç'] = normalize(stats_df['Lock_Raw'])
     stats_df['Savunma Zaafiyeti'] = normalize(stats_df['Leak_Raw'])
     return stats_df.set_index('Team')
+
 INDEX_COLS = [
     'Kontrol Endeksi (Topa Hakim)', 'Topu Rakibe Bırakan / Kontra',
     'Yüksek Tempolu Oyun (Pace)', 'xG Hücum Baskısı',
     'Şut Kalitesi / İsabet', 'Son 5 Maç Form İvmesi',
-    'Oran Sapması / Değer', 'Yüksek Pres / Sertlik',
-    'Duran Top / Korner Baskısı', 'İlk Yarı Hareketlilik',
+    'Oran Sapması / Değer', 'Açık Oyun / Geçiş Hücumu',
+    'Deplasman Direnci (Away)', 'Ev Sahibi Kalesi (Home)',
+    'İlk Yarı Hareketlilik', 'İkinci Yarı Çözülmesi',
+    'Yüksek Pres / Sertlik', 'Duran Top / Korner Baskısı',
     'Kilit / Kısır Maç', 'Savunma Zaafiyeti'
 ]
+
+def calc_poisson_xg(df_played, home, away):
+    avg_h = max(0.8, df_played['FTHG'].mean())
+    avg_a = max(0.6, df_played['FTAG'].mean())
+    hg = df_played[df_played['HomeTeam'] == home]
+    ag = df_played[df_played['AwayTeam'] == away]
+    if len(hg) < 2 or len(ag) < 2:
+        return 2.5
+    h_att = (hg['FTHG'].mean()) / avg_h
+    h_def = (hg['FTAG'].mean()) / avg_a
+    a_att = (ag['FTAG'].mean()) / avg_a
+    a_def = (ag['FTHG'].mean()) / avg_h
+    exp_h = h_att * a_def * avg_h
+    exp_a = a_att * h_def * avg_a
+    return round(exp_h + exp_a, 2)
 
 def get_filtered_matches(df_played, indices_df, team, index_name, threshold, venue="Tümü"):
     if venue == "Sadece İç Saha":
@@ -154,7 +184,8 @@ def get_filtered_matches(df_played, indices_df, team, index_name, threshold, ven
             continue
         opp_score = float(indices_df.loc[opp, index_name])
         if opp_score >= threshold:
-            ht_score = f"{int(row['HTHG'])}-{int(row['HTAG'])}" if pd.notna(row.get('HTHG')) else "-"
+            ht_g = (int(row['HTHG']) + int(row['HTAG'])) if pd.notna(row.get('HTHG')) else -1
+            ht_score = f"{int(row['HTHG'])}-{int(row['HTAG'])}" if ht_g >= 0 else "-"
             ft_score = f"{int(row['FTHG'])}-{int(row['FTAG'])}"
             total_goals = int(row['FTHG']) + int(row['FTAG'])
             btts = "Yes" if (row['FTHG'] > 0 and row['FTAG'] > 0) else "No"
@@ -167,7 +198,7 @@ def get_filtered_matches(df_played, indices_df, team, index_name, threshold, ven
                 'Match': f"{row['HomeTeam']} vs {row['AwayTeam']}",
                 'Halftime': ht_score, 'Full time': ft_score,
                 'Result': res_code, 'BTTS': btts, 'Over 2.5': over25,
-                'Opp. Index': round(opp_score, 1), '_total_goals': total_goals
+                'Opp. Index': round(opp_score, 1), '_total_goals': total_goals, '_ht_goals': ht_g
             })
     return pd.DataFrame(filtered_rows)
 
@@ -185,6 +216,7 @@ def get_auto_winning_combos(leagues_dict):
                 h, a = curr['HomeTeam'], curr['AwayTeam']
                 if h in curr_idx.index and a in curr_idx.index:
                     tot_g = int(curr['FTHG']) + int(curr['FTAG'])
+                    ht_tot = (int(curr['HTHG']) + int(curr['HTAG'])) if pd.notna(curr.get('HTHG')) else -1
                     is_btts = (curr['FTHG'] > 0 and curr['FTAG'] > 0)
                     ft_str = f"{int(curr['FTHG'])}-{int(curr['FTAG'])}"
                     dt_str = str(curr['Date'])[:10]
@@ -193,14 +225,19 @@ def get_auto_winning_combos(leagues_dict):
                             if curr_idx.loc[op, idx_name] >= 68:
                                 r_hist = get_filtered_matches(past, curr_idx, tm, idx_name, 68)
                                 if len(r_hist) >= 3:
+                                    ht_v = r_hist[r_hist['_ht_goals'] >= 0]
                                     checks = [
+                                        ('1.5 Üst', (r_hist['_total_goals'] > 1.5).mean(), tot_g > 1.5),
                                         ('2.5 Üst', (r_hist['Over 2.5'] == 'Yes').mean(), tot_g > 2.5),
                                         ('2.5 Alt', (r_hist['Over 2.5'] == 'No').mean(), tot_g < 2.5),
                                         ('KG Var', (r_hist['BTTS'] == 'Yes').mean(), is_btts),
+                                        ('1X / X2', (r_hist['Result'] != 'L').mean(), (curr['FTHG'] >= curr['FTAG']) if is_h else (curr['FTAG'] >= curr['FTHG'])),
                                         ('MS 1/2', (r_hist['Result'] == 'W').mean(), (curr['FTHG'] > curr['FTAG']) if is_h else (curr['FTAG'] > curr['FTHG']))
                                     ]
+                                    if len(ht_v) >= 3 and ht_tot >= 0:
+                                        checks.append(('İY 0.5 Üst', (ht_v['_ht_goals'] > 0).mean(), ht_tot > 0))
                                     for p_name, rate, actual_hit in checks:
-                                        if rate >= 0.72:
+                                        if rate >= 0.78:
                                             c_key = (idx_name, p_name)
                                             if c_key not in combo_stats:
                                                 combo_stats[c_key] = {'hits': 0, 'tot': 0}
@@ -215,10 +252,10 @@ def get_auto_winning_combos(leagues_dict):
     winners = {}
     summary_rows = []
     for (idx_n, p_n), d in combo_stats.items():
-        if d['tot'] >= 3:
+        if d['tot'] >= 4:
             pct = round((d['hits'] / d['tot']) * 100, 1)
             summary_rows.append({'Endeks': idx_n, 'Tercih': p_n, 'Test': d['tot'], 'Tutan': d['hits'], 'Başarı (%)': pct})
-            if pct >= 62.0:
+            if pct >= 70.0:
                 winners[(idx_n, p_n)] = pct
     return winners, pd.DataFrame(summary_rows), pd.DataFrame(match_logs)
 
@@ -232,17 +269,19 @@ def style_table(val):
     elif val == '?':
         return 'background-color: #fff3cd; color: black; font-weight: bold;'
     return ''
+
 if data_files:
     all_leagues_data = load_all_leagues(data_files)
     all_indices = {lg: calculate_team_indices(df) for lg, df in all_leagues_data.items()}
     winning_combos, bt_summary_df, bt_logs_df = get_auto_winning_combos(all_leagues_data)
     
-    tab1, tab2, tab3 = st.tabs(["🔥 Kazanan Sistem Bülteni", "🏆 Arşiv Performansı", "🔍 Tekil Takım Analizi"])
+    tab1, tab2, tab3 = st.tabs(["🔥 Kazanan Sistem Bülteni", "🏆 16 Endeks Performansı", "🔍 Tekil Takım Analizi"])
     
     with tab1:
         if winning_combos:
-            active_str = " | ".join([f"{k[0]} + {k[1]} (%{v})" for k, v in sorted(winning_combos.items(), key=lambda x: -x[1])])
-            st.success(f"🤖 **Otomatik Filtre Aktif:** Arşivde **%62+ başarı** kanıtlayan taktiksel sistemler taranıyor:\n\n**{active_str}**")
+            top_5 = sorted(winning_combos.items(), key=lambda x: -x[1])[:5]
+            active_str = " | ".join([f"{k[0]} + {k[1]} (%{v})" for k, v in top_5])
+            st.success(f"🤖 **Otomatik %70+ Başarı Filtresi Aktif** ({len(winning_combos)} Kazanan Sistem devrede)\n\n**En İyi 5:** {active_str}")
         else:
             st.info("🤖 Arşivden yüksek başarılı kombinasyonlar yükleniyor...")
             
@@ -266,6 +305,7 @@ if data_files:
                     fixtures_df = fixtures_df[fixtures_df['Date_Str'].isin(selected_dates)]
                 
                 opportunities = []
+
                 for _, row in fixtures_df.iterrows():
                     div = str(row.get('Div', '')).strip()
                     home = str(row['HomeTeam']).strip()
@@ -280,6 +320,8 @@ if data_files:
                     if target_div and home in all_indices[target_div].index and away in all_indices[target_div].index:
                         df_lg = all_leagues_data[target_div]
                         idx_lg = all_indices[target_div]
+                        poisson_xg = calc_poisson_xg(df_lg, home, away)
+                        
                         for analyzed_team, opp_team, is_h in [(home, away, True), (away, home, False)]:
                             for idx_name in INDEX_COLS:
                                 opp_val = float(idx_lg.loc[opp_team, idx_name])
@@ -289,34 +331,43 @@ if data_files:
                                     if tot >= 3:
                                         btts_yes = (res['BTTS'] == 'Yes').sum()
                                         o25_yes = (res['Over 2.5'] == 'Yes').sum()
+                                        o15_yes = (res['_total_goals'] > 1.5).sum()
                                         u25_yes = (res['Over 2.5'] == 'No').sum()
                                         wins = (res['Result'] == 'W').sum()
+                                        unb = (res['Result'] != 'L').sum()
+                                        ht_v = res[res['_ht_goals'] >= 0]
+                                        ht05_yes = (ht_v['_ht_goals'] > 0).sum() if len(ht_v) > 0 else 0
                                         avg_g = round(res['_total_goals'].mean(), 2)
                                         
                                         checks = [
-                                            ('2.5 Üst', '2.5 Üst', o25_yes, round((o25_yes / tot) * 100), avg_g >= 2.65),
-                                            ('2.5 Alt', '2.5 Alt', u25_yes, round((u25_yes / tot) * 100), avg_g <= 2.05),
-                                            ('KG Var', 'KG Var', btts_yes, round((btts_yes / tot) * 100), avg_g >= 2.55),
+                                            ('1.5 Üst', '1.5 Üst', o15_yes, round((o15_yes / tot) * 100), poisson_xg >= 2.25),
+                                            ('2.5 Üst', '2.5 Üst', o25_yes, round((o25_yes / tot) * 100), poisson_xg >= 2.65 and avg_g >= 2.75),
+                                            ('2.5 Alt', '2.5 Alt', u25_yes, round((u25_yes / tot) * 100), poisson_xg <= 2.15 and avg_g <= 2.05),
+                                            ('KG Var', 'KG Var', btts_yes, round((btts_yes / tot) * 100), poisson_xg >= 2.55 and avg_g >= 2.65),
+                                            ('1X' if is_h else 'X2', '1X / X2', unb, round((unb / tot) * 100), True),
                                             ('MS 1' if is_h else 'MS 2', 'MS 1/2', wins, round((wins / tot) * 100), True)
                                         ]
-                                        for display_pref, bt_key, cnt, pct, g_ok in checks:
+                                        if len(ht_v) >= 3:
+                                            checks.append(('İY 0.5 Üst', 'İY 0.5 Üst', ht05_yes, round((ht05_yes / len(ht_v)) * 100), poisson_xg >= 2.35))
+                                            
+                                        for display_pref, bt_key, cnt, pct, p_ok in checks:
                                             if (idx_name, bt_key) not in winning_combos:
                                                 continue
-                                            if pct >= 72 and g_ok:
+                                            if pct >= 75 and p_ok:
                                                 bt_acc = winning_combos[(idx_name, bt_key)]
                                                 opportunities.append({
                                                     'Lig': target_div, 'Tarih': m_date, 'Maç': f"{home} vs {away}",
                                                     'Analiz Edilen': f"{analyzed_team} ({'Ev' if is_h else 'Dep'})",
                                                     'Rakip Tarzı': f"{opp_team} ({idx_name}: {opp_val})",
                                                     'Tercih': display_pref, 'Seri': f"{cnt}/{tot} (%{pct})",
-                                                    'Sistem Başarısı': f"%{bt_acc}", 'Ort. Gol': avg_g,
+                                                    'Sistem Başarısı': f"%{bt_acc}", 'Poisson Gol': poisson_xg,
                                                     '_div': target_div, '_team': analyzed_team, '_opp_val': opp_val,
                                                     '_idx': idx_name, '_cnt': cnt, '_tot': tot, '_bt_acc': bt_acc, '_pct': pct
                                                 })
                 if opportunities:
-                    opp_df = pd.DataFrame(opportunities).sort_values(by=['_bt_acc', '_pct'], ascending=[False, False]).drop_duplicates(subset=['Maç', 'Tercih'])
-                    show_cols = ['Lig', 'Tarih', 'Maç', 'Analiz Edilen', 'Rakip Tarzı', 'Tercih', 'Seri', 'Sistem Başarısı', 'Ort. Gol']
-                    st.success(f"Bültende kriterlere uyan **{len(opp_df)} adet** yüksek olasılıklı eşleşme bulundu!")
+                    opp_df = pd.DataFrame(opportunities).sort_values(by=['_bt_acc', '_pct'], ascending=[False, False]).drop_duplicates(subset=['Maç'])
+                    show_cols = ['Lig', 'Tarih', 'Maç', 'Analiz Edilen', 'Rakip Tarzı', 'Tercih', 'Seri', 'Sistem Başarısı', 'Poisson Gol']
+                    st.success(f"Poisson + Arşiv %70+ onaylı **{len(opp_df)} adet** tekil maç bulundu!")
                     st.dataframe(opp_df[show_cols], use_container_width=True, hide_index=True)
                     st.markdown("---")
                     st.subheader("📋 Seçilen Maçın Geçmiş Tablosu")
@@ -328,9 +379,9 @@ if data_files:
                     next_row = pd.DataFrame([{
                         'Date': sel_row['Tarih'], 'Match': sel_row['Maç'],
                         'Halftime': '?', 'Full time': '?', 'Result': '?', 'BTTS': '?', 'Over 2.5': '?',
-                        'Opp. Index': sel_row['_opp_val'], '_total_goals': 0
+                        'Opp. Index': sel_row['_opp_val'], '_total_goals': 0, '_ht_goals': -1
                     }])
-                    det_df = pd.concat([det_df, next_row], ignore_index=True).drop(columns=['_total_goals'])
+                    det_df = pd.concat([det_df, next_row], ignore_index=True).drop(columns=['_total_goals', '_ht_goals'])
                     st.dataframe(
                         det_df.style.map(style_table, subset=['Result', 'BTTS', 'Over 2.5', 'Halftime', 'Full time'])
                         .format({'Opp. Index': '{:.1f}'})
@@ -338,11 +389,12 @@ if data_files:
                         use_container_width=True, hide_index=True
                     )
                 else:
-                    st.warning("Seçili tarihlerde otomatik %62+ başarı filtresini geçen maç bulunamadı.")
+                    st.warning("Seçili tarihlerde Poisson + %70 başarı filtresini geçen maç bulunamadı.")
         else:
             st.info("👈 GitHub klasörüne `fixtures.xlsx` ekle veya yukarıdan yükle.")
+
     with tab2:
-        st.header("🏆 Arşivdeki 12 Taktiksel Endeks Performansı")
+        st.header("🏆 Arşivdeki 16 Taktiksel Endeks Performansı")
         if len(bt_summary_df) > 0:
             st.dataframe(bt_summary_df.sort_values(by='Başarı (%)', ascending=False), use_container_width=True, hide_index=True)
         if len(bt_logs_df) > 0:
@@ -382,17 +434,18 @@ if data_files:
                 next_row = pd.DataFrame([{
                     'Date': 'Sıradaki Maç', 'Match': f"{selected_team} vs {upcoming_opp}",
                     'Halftime': '?', 'Full time': '?', 'Result': '?', 'BTTS': '?', 'Over 2.5': '?',
-                    'Opp. Index': round(float(opp_next_score), 1), '_total_goals': 0
+                    'Opp. Index': round(float(opp_next_score), 1), '_total_goals': 0, '_ht_goals': -1
                 }])
                 res_df = pd.concat([res_df, next_row], ignore_index=True)
-            display_df = res_df.drop(columns=['_total_goals'])
+            display_df = res_df.drop(columns=['_total_goals', '_ht_goals'])
             st.dataframe(
                 display_df.style.map(style_table, subset=['Result', 'BTTS', 'Over 2.5', 'Halftime', 'Full time'])
                 .format({'Opp. Index': '{:.1f}'})
                 .background_gradient(subset=['Opp. Index'], cmap='YlGnBu'),
                 use_container_width=True, hide_index=True
             )
-            with st.expander("📋 Ligdeki Tüm Takımların 12 Endeks Puanını Gör"):
+            with st.expander("📋 Ligdeki Tüm Takımların 16 Endeks Puanını Gör"):
                 st.dataframe(indices_df.sort_values(by=selected_index, ascending=False), use_container_width=True)
         else:
             st.warning(f"{selected_team} takımının seçilen kriterlere uygun oynadığı maç bulunamadı.")
+
